@@ -34,3 +34,5 @@ pokemon_img/
 ash_pokemon_pdfs/
 ash_pokemons_pdf/
 img_cache/
+.venv/
+data/usage_quotas.json
