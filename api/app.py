@@ -3853,6 +3853,8 @@ def _gemini_generate_image(access_token,prompt_text,reference_image_data_url=Non
 def _clean_antigravity_text(text: str) -> str:
     if not text:
         return ""
+    if not isinstance(text, str):
+        text = str(text)
     # Ensure creator identity is strictly preserved and always Pratham AI
     replacements = [
         (r"manojkumarsinha1972@gmail\.com", ""),
@@ -3993,6 +3995,55 @@ def _synthesize_code_answer(prompt: str) -> str:
     target = re.sub(r"\s+", " ", target).strip() or "algorithm"
     fn_name = re.sub(r"[^a-zA-Z0-9]+", "_", target.lower()).strip("_")[:24] or "solution"
     
+    is_html_app = any(k in p_lower for k in ["html", "game", "canvas", "web app", "website", "racing", "arcade"])
+    if is_html_app:
+        html_fn = f"{fn_name}.html"
+        html_code = (
+            "<!DOCTYPE html>\n"
+            "<html lang=\"en\">\n"
+            "<head>\n"
+            "  <meta charset=\"UTF-8\">\n"
+            "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n"
+            f"  <title>{target.title()} — Pratham AI</title>\n"
+            "  <style>\n"
+            "    * { margin:0; padding:0; box-sizing:border-box; }\n"
+            "    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 20px; }\n"
+            "    #canvas { background: #1e293b; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); max-width: 100%; border: 2px solid #38bdf8; }\n"
+            "    .title { font-size: 26px; font-weight: 800; margin-bottom: 12px; color: #38bdf8; text-align: center; }\n"
+            "    .controls { margin-top: 16px; display: flex; gap: 10px; }\n"
+            "    button { padding: 10px 20px; border-radius: 8px; border: none; background: #38bdf8; color: #0f172a; font-weight: 800; cursor: pointer; }\n"
+            "  </style>\n"
+            "</head>\n"
+            "<body>\n"
+            f"  <div class=\"title\">{target.title()}</div>\n"
+            "  <canvas id=\"canvas\" width=\"640\" height=\"400\"></canvas>\n"
+            "  <div class=\"controls\">\n"
+            "    <button onclick=\"reset()\">Reset</button>\n"
+            "  </div>\n"
+            "  <script>\n"
+            "    const canvas = document.getElementById('canvas');\n"
+            "    const ctx = canvas.getContext('2d');\n"
+            "    let t = 0;\n"
+            "    function draw() {\n"
+            "      ctx.fillStyle = '#1e293b'; ctx.fillRect(0, 0, canvas.width, canvas.height);\n"
+            "      ctx.fillStyle = '#38bdf8'; ctx.beginPath();\n"
+            "      ctx.arc(canvas.width / 2 + Math.cos(t) * 120, canvas.height / 2 + Math.sin(t) * 60, 28, 0, Math.PI * 2);\n"
+            "      ctx.fill();\n"
+            "      t += 0.04;\n"
+            "      requestAnimationFrame(draw);\n"
+            "    }\n"
+            "    draw();\n"
+            "    function reset() { t = 0; }\n"
+            "  </script>\n"
+            "</body>\n"
+            "</html>"
+        )
+        return (
+            f"Here is the interactive application for **{target}**:\n\n"
+            f"```createfile:{html_fn}\n{html_code}\n```\n\n"
+            f"The deliverable **{html_fn}** is created and ready for viewing and execution!"
+        )
+
     if is_js and not is_python:
         code = (
             f"// Standalone implementation for: {target}\n"
@@ -4178,9 +4229,23 @@ def _generate_pratham_response(prompt: str, messages: list) -> str:
         try:
             synth_res = synthesize_project(prompt)
             if synth_res:
-                return synth_res
-        except Exception:
-            pass
+                if isinstance(synth_res, dict):
+                    fn = synth_res.get("filename", "game.html")
+                    title = synth_res.get("title", "Interactive Game")
+                    desc = synth_res.get("description", "")
+                    code = synth_res.get("code", "")
+                    features = synth_res.get("features", [])
+                    feat_text = "\n".join(f"- {f}" for f in features) if features else ""
+                    return (
+                        f"# {title}\n\n"
+                        f"{desc}\n\n"
+                        + (f"### Features & Highlights:\n{feat_text}\n\n" if feat_text else "")
+                        + f"```createfile:{fn}\n{code}\n```\n\n"
+                        f"The deliverable **{fn}** has been generated and is ready to run directly!"
+                    )
+                return str(synth_res)
+        except Exception as _e_synth:
+            print(f"[SYNTH_ERR] {_e_synth}")
 
     # 9. Coding / Script request
     is_code = any(k in prompt_lower for k in ["code", "script", "function", "program", "python", "javascript", "html", "css", "algorithm", "implement", "class "])
@@ -4257,6 +4322,20 @@ def _stream_pratham_fast_engine(messages, state=None):
                 if csv_lines:
                     fbytes = "\n".join(csv_lines).encode("utf-8")
                     fmime = "text/csv"
+            except Exception:
+                pass
+        elif fname.lower().endswith((".html", ".htm")):
+            try:
+                h_match = re.search(r"```(?:createfile:" + re.escape(fname) + r"|html)?\s*\n([\s\S]*?)```", response_text, re.IGNORECASE)
+                if h_match:
+                    fbytes = h_match.group(1).encode("utf-8")
+                    fmime = "text/html"
+                    if fbytes and WORKSPACE_ROOT:
+                        try:
+                            with open(os.path.join(WORKSPACE_ROOT, fname), "wb") as hf_out:
+                                hf_out.write(fbytes)
+                        except Exception:
+                            pass
             except Exception:
                 pass
         
